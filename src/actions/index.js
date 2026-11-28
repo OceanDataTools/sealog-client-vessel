@@ -232,11 +232,17 @@ export const showAuxDataToast = () => {
   }
 }
 
-export const createEvent = ({ event_value, event_free_text = '', event_options, ts = null, publish = true }) => {
+// event_template_id: the template the event is logged from, so the server
+// fills in its sequence IDs, placeholders and vocabulary IDs by that template
+export const createEvent = ({ event_value, event_free_text = '', event_options, ts = null, publish = true, event_template_id = null }) => {
   return async (dispatch) => {
-    const fields = { event_value, event_free_text, event_options, ts, publish }
+    const fields = { event_value, event_free_text, event_options, ts, publish, event_template_id }
     if (!fields.ts) {
       delete fields.ts
+    }
+
+    if (!fields.event_template_id) {
+      delete fields.event_template_id
     }
 
     // Left out for an event whose options come later (the options dialog), so
