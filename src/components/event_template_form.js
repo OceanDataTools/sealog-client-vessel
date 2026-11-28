@@ -353,6 +353,18 @@ class EventTemplateForm extends Component {
     }
   }
 
+  // A static text option's terms by condition belong to its old vocabulary:
+  // clear them so new ones are picked
+  clearStaticTerms(prefix, index) {
+    const entries = this.props.event_options[index].event_option_static_values || []
+    if (entries.some((entry) => entry.term)) {
+      this.props.change(
+        `${prefix}.event_option_static_values`,
+        entries.map((entry) => ({ ...entry, term: '' }))
+      )
+    }
+  }
+
   renderVocabularyField(prefix, index) {
     const option = this.props.event_options[index]
 
@@ -368,6 +380,7 @@ class EventTemplateForm extends Component {
         defaultValue={option.event_option_default_value || ''}
         onDefaultChange={(value) => this.props.change(`${prefix}.event_option_default_value`, value)}
         onDetach={(values) => this.props.change(`${prefix}.event_option_values`, values)}
+        onCollectionChange={() => this.clearStaticTerms(prefix, index)}
         revision={this.state.vocabularyRevision}
       />
     )
@@ -1195,8 +1208,11 @@ const validate = (formProps) => {
         if (!vocab.collection) {
           event_optionErrors.event_option_vocab = 'Choose a vocabulary'
         } else if (event_option.event_option_type === 'static text') {
-          // Its own term is optional when it picks one by condition
-          if ((!vocab.terms || vocab.terms.length !== 1) && !(event_option.event_option_static_values || []).length) {
+          // One term of its own, which is optional when it picks one by condition
+          const own = (vocab.terms || []).length
+          if (own > 1) {
+            event_optionErrors.event_option_vocab = 'Static text takes one term: untick the others'
+          } else if (!own && !(event_option.event_option_static_values || []).length) {
             event_optionErrors.event_option_vocab = 'Pick a term'
           }
         } else if (vocab.terms && !vocab.terms.length) {

@@ -137,6 +137,9 @@ class VocabularyOptionField extends Component {
   handleCollectionChange(collection) {
     this.setState({ terms: null, categories: [], search: '', category: '' })
     this.props.onDefaultChange('')
+    if (this.props.onCollectionChange) {
+      this.props.onCollectionChange(collection)
+    }
     this.setVocab(this.single ? { collection, terms: [] } : { collection })
   }
 
@@ -503,6 +506,7 @@ VocabularyOptionField.propTypes = {
   defaultValue: PropTypes.string,
   input: PropTypes.object.isRequired,
   meta: PropTypes.object.isRequired,
+  onCollectionChange: PropTypes.func,
   onDefaultChange: PropTypes.func.isRequired,
   onDetach: PropTypes.func.isRequired,
   optionType: PropTypes.string.isRequired,

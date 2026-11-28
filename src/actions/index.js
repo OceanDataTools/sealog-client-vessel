@@ -274,7 +274,7 @@ export const createEventTemplate = (formProps) => {
       dispatch(createEventTemplateSuccess('Event Template created'))
       return dispatch(fetchEventTemplates())
     }
-    return dispatch(createEventTemplateError(response.error.response.data.message))
+    return dispatch(createEventTemplateError(_eventErrorMessage(response.error)))
   }
 }
 
@@ -878,7 +878,7 @@ export const updateEventTemplate = (formProps) => {
       dispatch(fetchEventTemplates())
       return dispatch(updateEventTemplateSuccess('Event template updated'))
     }
-    return dispatch(updateEventTemplateError(response.error.response.data.message))
+    return dispatch(updateEventTemplateError(_eventErrorMessage(response.error)))
   }
 }
 
