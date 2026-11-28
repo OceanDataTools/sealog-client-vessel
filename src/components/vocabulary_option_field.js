@@ -3,7 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Alert, Badge, Button, Col, Form, Row } from 'react-bootstrap'
 import PropTypes from 'prop-types'
 import { get_vocabularies, get_vocabulary_terms } from '../api'
-import { ALL_TERMS, hasCategories } from '../vocabularies'
+import { ALL_TERMS, hasCategories, splitValues } from '../vocabularies'
 import CategorySelect from './category_select'
 
 // The option types that can take their values from a vocabulary
@@ -388,10 +388,7 @@ class VocabularyOptionField extends Component {
     }
 
     if (optionType === 'checkboxes') {
-      const selected = (defaultValue || '')
-        .split(',')
-        .map((item) => item.trim())
-        .filter((item) => values.includes(item))
+      const selected = splitValues(defaultValue, ',', values).filter((item) => values.includes(item))
       const toggle = (value, checked) =>
         onDefaultChange((checked ? [...selected, value] : selected.filter((item) => item !== value)).join(', '))
 
