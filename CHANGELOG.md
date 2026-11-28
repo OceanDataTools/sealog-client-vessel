@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-11-29
+
+Requires sealog-server 2.6.0: events logged from templates send `event_template_id`, which a 2.5.0 server rejects.
+
+### Added
+- **Sequence picked by condition** — a sequence option can list "Use sequence … when …" entries (e.g. `ctd_cast` for profiles, `tow-yo` for tow-yos), with an optional "Otherwise" sequence. The options dialog pre-fills the picked sequence's next or current ID and switches when the controlling option changes; when no entry applies, the field explains there's no ID (#167)
+- **Static text picked by condition** — a static text option can list values (or vocabulary terms) to show when conditions on other options are met, e.g. a different Cast ID label for tow-yos (#169)
+- **Placeholders in text and static text** — defaults can hold `{seq:name}`, `{cruise_id}` and the event's UTC date (`{yyyy}` `{yy}` `{mm}` `{dd}` `{doy}`) with text around them, e.g. `{seq:ctd_cast}.hex`. The options dialog shows them filled in for the event's time and cruise, follows the template's own sequence field, and notes when there's nothing to fill in. Untouched fields are sent as the template's default so the server fills in the ID the event is saved with. The template editor explains the placeholders and flags unknown sequences (#161, #163, #171)
+- **Template ID sent with events** — logging from a template (one click or through the options dialog) sends the template's ID, so the server fills in IDs, placeholders and vocabulary IDs by that template rather than one with the same event value and option names (#173)
+
+### Fixed
+- **Template edits lost after a rejected save** — the editor reset to the stored template (or emptied, for Add); it now keeps your edits to fix and resend (#165)
+- **Vocabulary labels containing `,` or `;`** (e.g. L22 `N200 - Kemp et al. (1929); Marr (1938)`) can be checkbox defaults, are pre-ticked in the options dialog and meet conditions (#174)
+- **Footer Aux Data showed `Disabled`** when the cruise lookup briefly failed; it now keeps its last state (#152)
+- **Template editor re-ran validation on every render** (#152)
+- **Options dialog previewed the wrong sequence or static text** for a dropdown label containing `; X` with a condition on `X`; it now splits values the way the server does (#177)
+- **Saving a template with the server unreachable** threw instead of showing "Unable to reach server"; the edits are kept (#177)
+- **Template editor allowed static text with more than one term of its own**, which the server rejects; it's flagged now (#177)
+- **Switching a static text option's vocabulary** kept the old vocabulary's terms by condition; they're cleared so new ones are picked (#177)
+- Dependencies updated for Dependabot alerts (#159)
+
 ## [2.5.0] - 2026-11-26
 
 Requires sealog-server 2.5.0 for the vocabulary and sequence features.

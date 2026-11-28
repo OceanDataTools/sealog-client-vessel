@@ -3,15 +3,14 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Alert, Badge, Button, Col, Form, Row } from 'react-bootstrap'
 import PropTypes from 'prop-types'
 import { get_vocabularies, get_vocabulary_terms } from '../api'
+import { ALL_TERMS, hasCategories, splitValues } from '../vocabularies'
+import CategorySelect from './category_select'
 
 // The option types that can take their values from a vocabulary
 export const VOCABULARY_OPTION_TYPES = ['dropdown', 'radio buttons', 'checkboxes', 'static text']
 
-const ALL_TERMS = { include_hidden: true, include_deprecated: true }
 const TERMS_SHOWN = 50
 const PREVIEW_VALUES = 20
-
-const hasCategories = (vocabulary) => vocabulary.collection === 'L22' || vocabulary.source === 'local'
 
 // Loaded once per revision (bumped when a vocabulary changes) and shared by
 // every option in the form. The revision restarts with each editor, which
@@ -138,6 +137,9 @@ class VocabularyOptionField extends Component {
   handleCollectionChange(collection) {
     this.setState({ terms: null, categories: [], search: '', category: '' })
     this.props.onDefaultChange('')
+    if (this.props.onCollectionChange) {
+      this.props.onCollectionChange(collection)
+    }
     this.setVocab(this.single ? { collection, terms: [] } : { collection })
   }
 
@@ -339,14 +341,7 @@ class VocabularyOptionField extends Component {
           </Col>
           {categories.length > 0 && (
             <Col sm={6}>
-              <Form.Select size='sm' value={category} onChange={(e) => this.setState({ category: e.target.value })}>
-                <option value=''>All categories (L05)</option>
-                {categories.map((item) => (
-                  <option key={item.notation} value={item.notation}>
-                    {item.prefLabel} ({item.id})
-                  </option>
-                ))}
-              </Form.Select>
+              <CategorySelect categories={categories} value={category} onChange={(value) => this.setState({ category: value })} />
             </Col>
           )}
         </Row>
@@ -396,10 +391,7 @@ class VocabularyOptionField extends Component {
     }
 
     if (optionType === 'checkboxes') {
-      const selected = (defaultValue || '')
-        .split(',')
-        .map((item) => item.trim())
-        .filter((item) => values.includes(item))
+      const selected = splitValues(defaultValue, ',', values).filter((item) => values.includes(item))
       const toggle = (value, checked) =>
         onDefaultChange((checked ? [...selected, value] : selected.filter((item) => item !== value)).join(', '))
 
@@ -438,7 +430,7 @@ class VocabularyOptionField extends Component {
   }
 
   renderPreview(values) {
-    if (!this.vocab.terms && !values.length) {
+    if (!this.single && !this.vocab.terms && !values.length) {
       return (
         <Alert variant='warning' className='py-2 mb-2'>
           No terms of this vocabulary are shown on this server.
@@ -467,7 +459,8 @@ class VocabularyOptionField extends Component {
     if (this.collection() && !this.state.terms) {
       body = <small className='text-muted'>Loading terms…</small>
     } else if (this.state.terms) {
-      const values = resolveValues(this.vocab, this.state.terms)
+      // Static text without a term of its own (it picks one by condition) has no value
+      const values = this.single && !this.vocab.terms ? [] : resolveValues(this.vocab, this.state.terms)
       body = (
         <React.Fragment>
           {this.renderProblems()}
@@ -513,6 +506,7 @@ VocabularyOptionField.propTypes = {
   defaultValue: PropTypes.string,
   input: PropTypes.object.isRequired,
   meta: PropTypes.object.isRequired,
+  onCollectionChange: PropTypes.func,
   onDefaultChange: PropTypes.func.isRequired,
   onDetach: PropTypes.func.isRequired,
   optionType: PropTypes.string.isRequired,

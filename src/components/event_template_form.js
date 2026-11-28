@@ -2,7 +2,7 @@ import React, { Component } from 'react'
 import { compose } from 'redux'
 import { connect } from 'react-redux'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { reduxForm, Field, FieldArray, formValueSelector } from 'redux-form'
+import { reduxForm, Field, FieldArray, formValueSelector, getFormSyncErrors } from 'redux-form'
 import { Alert, Badge, Button, Card, Col, Form, OverlayTrigger, Row, Tooltip } from 'react-bootstrap'
 import PropTypes from 'prop-types'
 import { Client } from '@hapi/nes/lib/client'
@@ -18,9 +18,11 @@ import {
 } from './form_elements'
 import VocabularyOptionField, { clearVocabularyCache, VOCABULARY_OPTION_TYPES } from './vocabulary_option_field'
 import VisibilityValuesField, { asList } from './visibility_values_field'
+import TermSelectField from './term_select_field'
 import { get_sequences } from '../api'
-import { sequenceExample } from '../sequences'
+import { sequenceExample, sequenceRefs } from '../sequences'
 import * as mapDispatchToProps from '../actions'
+import { CREATE_EVENT_TEMPLATE_ERROR, UPDATE_EVENT_TEMPLATE_ERROR } from '../actions/types'
 import { DEFAULT_EVENT_TEMPLATE_BUTTON_COLOR, WS_ROOT_URL } from '../client_settings'
 import { connectWSClient } from '../utils'
 import {
@@ -59,19 +61,31 @@ const SWITCH_COL = { xs: 'auto', sm: 'auto', md: 'auto', lg: 'auto' }
 const vocabularySummary = (vocab) =>
   `${vocab.collection}: ${vocab.terms ? `${vocab.terms.length} term${vocab.terms.length === 1 ? '' : 's'}` : 'all shown terms'}`
 
+// The note on a sequence-by-condition entry's conditions: its error when it
+// has none (a string; errors of single conditions are shown on their fields)
+const renderConditionsNote = ({ meta: { error } }) =>
+  typeof error === 'string' ? <small className='text-danger'>{error}</small> : <small className='text-muted'>all of these match</small>
+
 // One line describing a collapsed option (its name is in the header)
 const optionSummary = (option, sequences) => {
   const parts = [option.event_option_type || 'no type']
   const vocab = option.event_option_vocab
 
   if (option.event_option_type === 'sequence') {
-    const sequence = sequences.find((item) => item.name === option.event_option_sequence)
-    parts.push(sequence ? `${sequence.name} (${sequence.format})` : option.event_option_sequence || 'no sequence')
+    const describe = (conditions) =>
+      conditions
+        .map((condition) => `${condition.event_option_name || '?'} = ${asList(condition.event_option_values).join('/') || '?'}`)
+        .join(', ')
+    const entries = option.event_option_sequences || []
+    entries.forEach((entry) => parts.push(`${entry.sequence || '?'} if ${describe(entry.when || []) || '?'}`))
+    if (option.event_option_sequence || !entries.length) {
+      const sequence = sequences.find((item) => item.name === option.event_option_sequence)
+      const name = sequence ? `${sequence.name} (${sequence.format})` : option.event_option_sequence || 'no sequence'
+      parts.push(entries.length ? `else ${name}` : name)
+    }
     const conditions = option.event_option_sequence_new_when || []
     if (conditions.length) {
-      parts.push(
-        `new when ${conditions.map((condition) => `${condition.event_option_name || '?'} = ${asList(condition.event_option_values).join('/') || '?'}`).join(', ')}`
-      )
+      parts.push(`new when ${describe(conditions)}`)
     }
   } else if (vocab && vocab.collection) {
     parts.push(vocabularySummary(vocab))
@@ -86,6 +100,15 @@ const optionSummary = (option, sequences) => {
     )
   }
 
+  if (option.event_option_type === 'static text') {
+    ;(option.event_option_static_values || []).forEach((entry) => {
+      const when = (entry.when || [])
+        .map((condition) => `${condition.event_option_name || '?'} = ${asList(condition.event_option_values).join('/') || '?'}`)
+        .join(', ')
+      parts.push(`${entry.value || entry.term || '?'} if ${when || '?'}`)
+    })
+  }
+
   if (isConditional(option)) {
     parts.push(`${option.event_option_visibility.show_hide} ${option.event_option_visibility.event_option_name || '?'}`)
   }
@@ -98,6 +121,38 @@ const optionSummary = (option, sequences) => {
 }
 
 const hasErrors = (errors) => Boolean(errors) && (typeof errors === 'string' || Object.values(errors).some((value) => hasErrors(value)))
+
+// A text option's default value, or a static text option's value, which can
+// hold placeholders filled in for each event: a sequence's ID, the cruise
+// and the date (sealog-server lib/sequences.js). With brief, only unknown
+// sequences are noted.
+const renderTextDefaultField = (field) => {
+  const { input, sequences, brief } = field
+  const unknown = sequences.length ? sequenceRefs(input.value).filter((name) => !sequences.some((sequence) => sequence.name === name)) : []
+  const example = sequences.length ? sequences[0].name : 'name'
+
+  if (brief && !unknown.length) {
+    return renderTextField(field)
+  }
+
+  return (
+    <div>
+      {renderTextField({ ...field, className: 'pb-0' })}
+      <Form.Text className={`d-block pb-2 ${unknown.length ? 'text-danger' : 'text-muted'}`}>
+        {unknown.length ? (
+          `No sequence named ${unknown.join(', ')}`
+        ) : (
+          <React.Fragment>
+            Can include <code>{`{seq:${example}}`}</code> (the sequence&apos;s current ID), <code>{'{cruise_id}'}</code> and the
+            event&apos;s date as <code>{'{yyyy}'}</code> <code>{'{yy}'}</code> <code>{'{mm}'}</code> <code>{'{dd}'}</code>{' '}
+            <code>{'{doy}'}</code> (UTC), with any text around them, e.g. <code>{'{cruise_id}_XBT_{yyyy}{mm}{dd}.edf'}</code> or{' '}
+            <code>{`{seq:${example}}.hex`}</code>
+          </React.Fragment>
+        )}
+      </Form.Text>
+    </div>
+  )
+}
 
 class EventTemplateForm extends Component {
   constructor(props) {
@@ -166,7 +221,10 @@ class EventTemplateForm extends Component {
     this.props.leaveEventTemplateForm()
   }
 
-  handleFormSubmit(formProps) {
+  async handleFormSubmit(values) {
+    // A copy: the form keeps its values if the save fails, so they're fixed
+    // and sent again, and redux-form's own values mustn't be changed here
+    const formProps = JSON.parse(JSON.stringify(values))
     formProps.system_template = formProps.system_template || false
     formProps.disabled = formProps.disabled || false
     formProps.admin_only = !formProps.system_template ? false : formProps.admin_only || false
@@ -197,9 +255,60 @@ class EventTemplateForm extends Component {
         } else {
           delete event_option.event_option_sequence_new_when
         }
+
+        const entries = (event_option.event_option_sequences || [])
+          .filter((entry) => entry && entry.sequence)
+          .map((entry) => ({
+            sequence: entry.sequence,
+            when: (entry.when || [])
+              .filter((condition) => condition && condition.event_option_name)
+              .map((condition) => ({
+                event_option_name: condition.event_option_name,
+                event_option_values: asList(condition.event_option_values)
+              }))
+          }))
+        if (entries.length) {
+          event_option.event_option_sequences = entries
+        } else {
+          delete event_option.event_option_sequences
+        }
+
+        // With sequences by condition, the fallback can be left out
+        if (!event_option.event_option_sequence) {
+          delete event_option.event_option_sequence
+        }
       } else {
         delete event_option.event_option_sequence
         delete event_option.event_option_sequence_new_when
+        delete event_option.event_option_sequences
+      }
+
+      // Values static text picks by condition: a term each with a
+      // vocabulary, else a value
+      if (event_option.event_option_type === 'static text') {
+        const vocab = event_option.event_option_vocab
+        const entries = (event_option.event_option_static_values || [])
+          .filter((entry) => entry && (vocab ? entry.term : entry.value))
+          .map((entry) => ({
+            ...(vocab ? { term: entry.term } : { value: entry.value }),
+            when: (entry.when || [])
+              .filter((condition) => condition && condition.event_option_name)
+              .map((condition) => ({
+                event_option_name: condition.event_option_name,
+                event_option_values: asList(condition.event_option_values)
+              }))
+          }))
+        if (entries.length) {
+          event_option.event_option_static_values = entries
+          // Its own term can be left out then
+          if (vocab && vocab.terms && !vocab.terms.length) {
+            event_option.event_option_vocab = { collection: vocab.collection }
+          }
+        } else {
+          delete event_option.event_option_static_values
+        }
+      } else {
+        delete event_option.event_option_static_values
       }
 
       // The server fills in the values of vocabulary options
@@ -235,13 +344,25 @@ class EventTemplateForm extends Component {
       return event_option
     })
 
-    if (formProps.id) {
-      this.props.updateEventTemplate(formProps)
-    } else {
-      this.props.createEventTemplate(formProps)
-    }
+    const result = formProps.id ? await this.props.updateEventTemplate(formProps) : await this.props.createEventTemplate(formProps)
 
-    this.props.handleFormSubmit()
+    // Only after a save: refreshing the templates reinitializes the form from
+    // the stored template, which would drop the edits a failed save kept
+    if (!result || ![UPDATE_EVENT_TEMPLATE_ERROR, CREATE_EVENT_TEMPLATE_ERROR].includes(result.type)) {
+      this.props.handleFormSubmit()
+    }
+  }
+
+  // A static text option's terms by condition belong to its old vocabulary:
+  // clear them so new ones are picked
+  clearStaticTerms(prefix, index) {
+    const entries = this.props.event_options[index].event_option_static_values || []
+    if (entries.some((entry) => entry.term)) {
+      this.props.change(
+        `${prefix}.event_option_static_values`,
+        entries.map((entry) => ({ ...entry, term: '' }))
+      )
+    }
   }
 
   renderVocabularyField(prefix, index) {
@@ -259,6 +380,7 @@ class EventTemplateForm extends Component {
         defaultValue={option.event_option_default_value || ''}
         onDefaultChange={(value) => this.props.change(`${prefix}.event_option_default_value`, value)}
         onDetach={(values) => this.props.change(`${prefix}.event_option_values`, values)}
+        onCollectionChange={() => this.clearStaticTerms(prefix, index)}
         revision={this.state.vocabularyRevision}
       />
     )
@@ -274,29 +396,34 @@ class EventTemplateForm extends Component {
           <div className={this.props.event_options[index].event_option_vocab ? 'd-none' : undefined}>
             {this.renderValueOptions(prefix, index)}
           </div>
+          {this.props.event_options[index].event_option_type === 'static text' && this.renderStaticChoices(prefix, index)}
         </React.Fragment>
       )
     }
+  }
+
+  // The sequence names to choose from, keeping an unknown choice selectable
+  // so the form shows what it holds
+  sequenceNames(chosen) {
+    const names = this.state.sequences.map((item) => item.name)
+    return chosen && !names.includes(chosen) ? [...names, chosen] : names
   }
 
   renderSequenceOptions(prefix, index) {
     const { sequences } = this.state
     const chosen = this.props.event_options[index].event_option_sequence
     const sequence = sequences.find((item) => item.name === chosen)
-    const names = sequences.map((item) => item.name)
-    // Keep an unknown choice selectable, so the form shows what it holds
-    if (chosen && !sequence) {
-      names.push(chosen)
-    }
+    const byCondition = (this.props.event_options[index].event_option_sequences || []).length > 0
 
     return (
       <Row>
+        {this.renderSequenceChoices(prefix, index)}
         <Field
           name={`${prefix}.event_option_sequence`}
           component={renderSelectField}
-          options={names}
-          label='Sequence'
-          required={true}
+          options={this.sequenceNames(chosen)}
+          label={byCondition ? 'Otherwise, sequence' : 'Sequence'}
+          required={!byCondition}
           sm={6}
           lg={6}
         />
@@ -307,6 +434,7 @@ class EventTemplateForm extends Component {
               an event is saved; loggers can type their own.
             </React.Fragment>
           )}
+          {byCondition && !sequence && !chosen && 'Optional: leave empty for no ID when no condition matches.'}
           {!sequences.length && 'No sequences on this server yet: an admin needs to create one.'}
           {chosen && !sequence && sequences.length > 0 && <span className='text-danger'>{chosen} doesn&apos;t exist on this server.</span>}
         </Col>
@@ -315,15 +443,184 @@ class EventTemplateForm extends Component {
     )
   }
 
+  // Sequences the option takes its ID from by condition: the first whose
+  // conditions all match, else the sequence below
+  renderSequenceChoices(prefix, index) {
+    const entries = this.props.event_options[index].event_option_sequences || []
+    const path = `${prefix}.event_option_sequences`
+
+    return (
+      <Col xs={12} className='pb-2'>
+        <Form.Label className='mb-0'>Pick the sequence by condition</Form.Label>{' '}
+        <small className='text-muted'>
+          {entries.length
+            ? 'the first whose conditions all match; otherwise the sequence below.'
+            : 'optional, e.g. a separate series for each cast type, stored under this one option.'}
+        </small>
+        {entries.map((entry, e) => {
+          const sequence = this.state.sequences.find((item) => item.name === entry.sequence)
+          const when = entry.when || []
+
+          return (
+            <div key={`${path}_${e}`} className='border rounded px-2 pt-1 mb-2'>
+              <Row className='align-items-start'>
+                <Field
+                  name={`${path}[${e}].sequence`}
+                  component={renderSelectField}
+                  options={this.sequenceNames(entry.sequence)}
+                  label='Use sequence'
+                  required={true}
+                  sm={6}
+                  lg={6}
+                />
+                <Col sm={5} lg={5} className='small text-muted pt-sm-4'>
+                  {sequence && (
+                    <React.Fragment>
+                      <code>{sequence.format}</code>, e.g. {sequenceExample(sequence)}
+                    </React.Fragment>
+                  )}
+                  {entry.sequence && !sequence && this.state.sequences.length > 0 && (
+                    <span className='text-danger'>{entry.sequence} doesn&apos;t exist on this server.</span>
+                  )}
+                </Col>
+                <Col sm={1} lg={1} className='pt-sm-4'>
+                  <FontAwesomeIcon
+                    className='text-danger'
+                    icon='times'
+                    fixedWidth
+                    role='button'
+                    title='Remove this sequence'
+                    onClick={() =>
+                      this.props.change(
+                        path,
+                        entries.filter((item, i) => i !== e)
+                      )
+                    }
+                  />
+                </Col>
+                <Col xs={12} className='pb-1'>
+                  <Form.Label className='mb-0'>when</Form.Label> {/* Registered so its error (no conditions) keeps the form invalid */}
+                  <Field name={`${path}[${e}].when`} component={renderConditionsNote} />
+                  {this.renderConditionRows(index, `${path}[${e}].when`, when)}
+                </Col>
+              </Row>
+            </div>
+          )
+        })}
+        <div>
+          <span
+            className='text-primary small'
+            role='button'
+            onClick={() =>
+              this.props.change(path, [...entries, { sequence: '', when: [{ event_option_name: '', event_option_values: [] }] }])
+            }
+          >
+            <FontAwesomeIcon icon='plus' fixedWidth /> Add sequence by condition
+          </span>
+        </div>
+      </Col>
+    )
+  }
+
+  // Values a static text option shows by condition: the first whose
+  // conditions all match, else its own value or term above
+  renderStaticChoices(prefix, index) {
+    const option = this.props.event_options[index]
+    const entries = option.event_option_static_values || []
+    const vocab = option.event_option_vocab
+    const path = `${prefix}.event_option_static_values`
+
+    return (
+      <Row>
+        <Col xs={12} className='pb-2'>
+          <Form.Label className='mb-0'>Pick the {vocab ? 'term' : 'text'} by condition</Form.Label>{' '}
+          <small className='text-muted'>
+            {entries.length
+              ? `the first whose conditions all match; otherwise the ${vocab ? 'term' : 'value'} above.`
+              : 'optional, e.g. a different instrument for each cast type.'}
+          </small>
+          {entries.map((entry, e) => (
+            <div key={`${path}_${e}`} className='border rounded px-2 pt-1 mb-2'>
+              <Row className='align-items-start'>
+                {vocab ? (
+                  <Field
+                    name={`${path}[${e}].term`}
+                    component={TermSelectField}
+                    collection={vocab.collection}
+                    revision={this.state.vocabularyRevision}
+                    label='Use term'
+                    sm={11}
+                    lg={11}
+                  />
+                ) : (
+                  <Col sm={11} lg={11} className='px-0'>
+                    <Field
+                      name={`${path}[${e}].value`}
+                      component={renderTextDefaultField}
+                      sequences={this.state.sequences}
+                      brief={true}
+                      label='Use text'
+                      required={true}
+                    />
+                  </Col>
+                )}
+                <Col sm={1} lg={1} className='pt-sm-4'>
+                  <FontAwesomeIcon
+                    className='text-danger'
+                    icon='times'
+                    fixedWidth
+                    role='button'
+                    title='Remove this value'
+                    onClick={() =>
+                      this.props.change(
+                        path,
+                        entries.filter((item, i) => i !== e)
+                      )
+                    }
+                  />
+                </Col>
+                <Col xs={12} className='pb-1'>
+                  <Form.Label className='mb-0'>when</Form.Label> {/* Registered so its error (no conditions) keeps the form invalid */}
+                  <Field name={`${path}[${e}].when`} component={renderConditionsNote} />
+                  {this.renderConditionRows(index, `${path}[${e}].when`, entry.when || [])}
+                </Col>
+              </Row>
+            </div>
+          ))}
+          <div>
+            <span
+              className='text-primary small'
+              role='button'
+              onClick={() =>
+                this.props.change(path, [
+                  ...entries,
+                  { ...(vocab ? { term: '' } : { value: '' }), when: [{ event_option_name: '', event_option_values: [] }] }
+                ])
+              }
+            >
+              <FontAwesomeIcon icon='plus' fixedWidth /> Add {vocab ? 'term' : 'text'} by condition
+            </span>
+          </div>
+          {entries.length > 0 && vocab && vocab.terms && vocab.terms.length > 0 && (
+            <div>
+              <span
+                className='text-primary small'
+                role='button'
+                onClick={() => this.props.change(`${prefix}.event_option_vocab`, { collection: vocab.collection, terms: [] })}
+              >
+                <FontAwesomeIcon icon='times' fixedWidth /> Clear the term above (no value when no condition matches)
+              </span>
+            </div>
+          )}
+        </Col>
+      </Row>
+    )
+  }
+
   // When the option takes a new ID: conditions on the template's other
   // options, all of which must match; otherwise the current ID is reused
   renderSequenceConditions(prefix, index) {
-    const options = this.props.event_options || []
-    const conditions = options[index].event_option_sequence_new_when || []
-    const path = `${prefix}.event_option_sequence_new_when`
-    const names = options
-      .filter((option, i) => i !== index && option.event_option_name && !['static text', 'sequence'].includes(option.event_option_type))
-      .map((option) => option.event_option_name)
+    const conditions = this.props.event_options[index].event_option_sequence_new_when || []
 
     return (
       <Col xs={12} className='pb-2'>
@@ -333,13 +630,27 @@ class EventTemplateForm extends Component {
             ? 'all of these match; other events reuse the current ID (e.g. a cast ID carried by the rest of the cast).'
             : 'always. Add a condition to reuse the current ID until it matches.'}
         </small>
+        {this.renderConditionRows(index, `${prefix}.event_option_sequence_new_when`, conditions)}
+      </Col>
+    )
+  }
+
+  // Rows of conditions on the template's other options, with a link to add one
+  renderConditionRows(index, path, conditions) {
+    const options = this.props.event_options || []
+    const names = options
+      .filter((option, i) => i !== index && option.event_option_name && !['static text', 'sequence'].includes(option.event_option_type))
+      .map((option) => option.event_option_name)
+
+    return (
+      <React.Fragment>
         {conditions.map((condition, c) => {
           const choices =
             condition.event_option_name && !names.includes(condition.event_option_name) ? [...names, condition.event_option_name] : names
           const controller = options.find((option, i) => i !== index && option.event_option_name === condition.event_option_name)
 
           return (
-            <Row key={`${prefix}.condition_${c}`} className='align-items-start'>
+            <Row key={`${path}_${c}`} className='align-items-start'>
               <Field
                 name={`${path}[${c}].event_option_name`}
                 component={renderSelectField}
@@ -388,7 +699,7 @@ class EventTemplateForm extends Component {
             <FontAwesomeIcon icon='plus' fixedWidth /> Add condition
           </span>
         </div>
-      </Col>
+      </React.Fragment>
     )
   }
 
@@ -397,13 +708,24 @@ class EventTemplateForm extends Component {
       if (this.props.event_options[index].event_option_type === 'static text') {
         return (
           <div>
-            <Field name={`${prefix}.event_option_default_value`} component={renderTextField} label='Value' required={true} />
+            <Field
+              name={`${prefix}.event_option_default_value`}
+              component={renderTextDefaultField}
+              sequences={this.state.sequences}
+              label={(this.props.event_options[index].event_option_static_values || []).length ? 'Otherwise, value' : 'Value'}
+              required={!(this.props.event_options[index].event_option_static_values || []).length}
+            />
           </div>
         )
       } else if (this.props.event_options[index].event_option_type === 'text') {
         return (
           <div>
-            <Field name={`${prefix}.event_option_default_value`} component={renderTextField} label='Default Value' />
+            <Field
+              name={`${prefix}.event_option_default_value`}
+              component={renderTextDefaultField}
+              label='Default Value'
+              sequences={this.state.sequences}
+            />
           </div>
         )
       } else if (this.props.event_options[index].event_option_type === 'dropdown') {
@@ -483,6 +805,15 @@ class EventTemplateForm extends Component {
           this.props.change(`event_options[${i}].event_option_sequence_new_when[${c}].event_option_name`, to)
         }
       })
+      ;['event_option_sequences', 'event_option_static_values'].forEach((field) => {
+        ;(option[field] || []).forEach((entry, e) => {
+          ;((entry && entry.when) || []).forEach((condition, c) => {
+            if (condition && condition.event_option_name === from) {
+              this.props.change(`event_options[${i}].${field}[${e}].when[${c}].event_option_name`, to)
+            }
+          })
+        })
+      })
     })
   }
 
@@ -551,8 +882,8 @@ class EventTemplateForm extends Component {
 
   renderOptions({ fields, meta: { touched, error } }) {
     const options = this.props.event_options || []
-    // Options with errors stay open
-    const optionErrors = validate({ event_options: options }).event_options || []
+    // Options with errors stay open (from redux-form's own run of validate)
+    const optionErrors = (this.props.formSyncErrors && this.props.formSyncErrors.event_options) || []
 
     const swap = (from, to) => {
       fields.swap(from, to)
@@ -769,6 +1100,7 @@ class EventTemplateForm extends Component {
                 vocabularyRevision={this.state.vocabularyRevision}
                 openOptions={this.state.openOptions}
                 sequences={this.state.sequences}
+                formSyncErrors={this.props.formSyncErrors}
               />
               {renderAlert(this.props.errorMessage)}
               {renderMessage(this.props.message)}
@@ -805,6 +1137,8 @@ EventTemplateForm.propTypes = {
   reset: PropTypes.func.isRequired,
   roles: PropTypes.array,
   submitting: PropTypes.bool.isRequired,
+  // Not syncErrors: reduxForm() takes that prop for itself
+  formSyncErrors: PropTypes.object,
   system_template: PropTypes.object.isRequired,
   updateEventTemplate: PropTypes.func.isRequired,
   valid: PropTypes.bool.isRequired
@@ -873,8 +1207,14 @@ const validate = (formProps) => {
       if (vocab) {
         if (!vocab.collection) {
           event_optionErrors.event_option_vocab = 'Choose a vocabulary'
-        } else if (event_option.event_option_type === 'static text' && (!vocab.terms || vocab.terms.length !== 1)) {
-          event_optionErrors.event_option_vocab = 'Pick a term'
+        } else if (event_option.event_option_type === 'static text') {
+          // One term of its own, which is optional when it picks one by condition
+          const own = (vocab.terms || []).length
+          if (own > 1) {
+            event_optionErrors.event_option_vocab = 'Static text takes one term: untick the others'
+          } else if (!own && !(event_option.event_option_static_values || []).length) {
+            event_optionErrors.event_option_vocab = 'Pick a term'
+          }
         } else if (vocab.terms && !vocab.terms.length) {
           event_optionErrors.event_option_vocab = 'Tick at least one term, or use all shown terms'
         }
@@ -911,12 +1251,8 @@ const validate = (formProps) => {
         }
       }
 
-      if (event_option.event_option_type === 'sequence' && !event_option.event_option_sequence) {
-        event_optionErrors.event_option_sequence = 'Choose a sequence'
-      }
-
-      if (event_option.event_option_type === 'sequence' && event_option.event_option_sequence_new_when) {
-        const conditionErrors = event_option.event_option_sequence_new_when.map((condition) => {
+      const conditionErrors = (conditions) => {
+        const errors = conditions.map((condition) => {
           const conditionError = {}
           if (!condition || !condition.event_option_name || !event_option_names.includes(condition.event_option_name)) {
             conditionError.event_option_name = 'Choose an option'
@@ -926,15 +1262,72 @@ const validate = (formProps) => {
           }
           return conditionError
         })
-        if (conditionErrors.some((conditionError) => Object.keys(conditionError).length)) {
-          event_optionErrors.event_option_sequence_new_when = conditionErrors
+        return errors.some((conditionError) => Object.keys(conditionError).length) ? errors : null
+      }
+
+      const sequenceEntries = (event_option.event_option_type === 'sequence' && event_option.event_option_sequences) || []
+
+      if (event_option.event_option_type === 'sequence' && !event_option.event_option_sequence && !sequenceEntries.length) {
+        event_optionErrors.event_option_sequence = 'Choose a sequence'
+      }
+
+      if (event_option.event_option_type === 'sequence' && event_option.event_option_sequence_new_when) {
+        const errors = conditionErrors(event_option.event_option_sequence_new_when)
+        if (errors) {
+          event_optionErrors.event_option_sequence_new_when = errors
         }
       }
 
-      if (event_option.event_option_type === 'static text' && !vocab) {
+      const entryErrors = sequenceEntries.map((entry) => {
+        const entryError = {}
+        if (!entry || !entry.sequence) {
+          entryError.sequence = 'Choose a sequence'
+        }
+        const when = (entry && entry.when) || []
+        if (when.length) {
+          const errors = conditionErrors(when)
+          if (errors) {
+            entryError.when = errors
+          }
+        } else {
+          // Shown by the entry itself
+          entryError.when = 'Add at least one condition'
+        }
+        return entryError
+      })
+      if (entryErrors.some((entryError) => Object.keys(entryError).length)) {
+        event_optionErrors.event_option_sequences = entryErrors
+      }
+
+      const staticEntries = (event_option.event_option_type === 'static text' && event_option.event_option_static_values) || []
+
+      if (event_option.event_option_type === 'static text' && !vocab && !staticEntries.length) {
         if (!event_option.event_option_default_value || event_option.event_option_default_value.trim() === '') {
           event_optionErrors.event_option_default_value = 'Required'
         }
+      }
+
+      const staticErrors = staticEntries.map((entry) => {
+        const entryError = {}
+        if (vocab && (!entry || !entry.term)) {
+          entryError.term = 'Choose a term'
+        } else if (!vocab && (!entry || !entry.value || !entry.value.trim())) {
+          entryError.value = 'Required'
+        }
+        const when = (entry && entry.when) || []
+        if (when.length) {
+          const errors = conditionErrors(when)
+          if (errors) {
+            entryError.when = errors
+          }
+        } else {
+          // Shown by the entry itself
+          entryError.when = 'Add at least one condition'
+        }
+        return entryError
+      })
+      if (staticErrors.some((entryError) => Object.keys(entryError).length)) {
+        event_optionErrors.event_option_static_values = staticErrors
       }
 
       if (event_option.event_option_visibility && ['show if', 'hide if'].includes(event_option.event_option_visibility.show_hide)) {
@@ -973,6 +1366,7 @@ const mapStateToProps = (state) => {
     event_template: state.event_template.event_template,
     roles: state.user.profile.roles,
     event_options: selector(state, 'event_options'),
+    formSyncErrors: getFormSyncErrors('editEventTemplate')(state),
     system_template: selector(state, 'system_template')
   }
 }

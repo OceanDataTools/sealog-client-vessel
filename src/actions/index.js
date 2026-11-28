@@ -232,11 +232,17 @@ export const showAuxDataToast = () => {
   }
 }
 
-export const createEvent = ({ event_value, event_free_text = '', event_options, ts = null, publish = true }) => {
+// event_template_id: the template the event is logged from, so the server
+// fills in its sequence IDs, placeholders and vocabulary IDs by that template
+export const createEvent = ({ event_value, event_free_text = '', event_options, ts = null, publish = true, event_template_id = null }) => {
   return async (dispatch) => {
-    const fields = { event_value, event_free_text, event_options, ts, publish }
+    const fields = { event_value, event_free_text, event_options, ts, publish, event_template_id }
     if (!fields.ts) {
       delete fields.ts
+    }
+
+    if (!fields.event_template_id) {
+      delete fields.event_template_id
     }
 
     // Left out for an event whose options come later (the options dialog), so
@@ -268,7 +274,7 @@ export const createEventTemplate = (formProps) => {
       dispatch(createEventTemplateSuccess('Event Template created'))
       return dispatch(fetchEventTemplates())
     }
-    return dispatch(createEventTemplateError(response.error.response.data.message))
+    return dispatch(createEventTemplateError(_eventErrorMessage(response.error)))
   }
 }
 
@@ -872,7 +878,7 @@ export const updateEventTemplate = (formProps) => {
       dispatch(fetchEventTemplates())
       return dispatch(updateEventTemplateSuccess('Event template updated'))
     }
-    return dispatch(updateEventTemplateError(response.error.response.data.message))
+    return dispatch(updateEventTemplateError(_eventErrorMessage(response.error)))
   }
 }
 

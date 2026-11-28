@@ -88,7 +88,8 @@ class EventTemplateList extends Component {
 
     if (event_template.event_free_text_required || needs_modal) {
       const event = await this.props.createEvent({
-        event_value: event_template.event_value
+        event_value: event_template.event_value,
+        event_template_id: event_template.id
         // publish: false
       })
       this.props.showModal('eventOptions', {
@@ -109,7 +110,8 @@ class EventTemplateList extends Component {
       await this.props.createEvent({
         event_value: event_template.event_value,
         event_free_text: '',
-        event_options
+        event_options,
+        event_template_id: event_template.id
       })
     }
   }
