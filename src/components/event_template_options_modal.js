@@ -278,7 +278,9 @@ class EventTemplateOptionsModal extends Component {
     return conditions.every((condition) => {
       const index = options.findIndex((item) => item.event_option_name === condition.event_option_name)
       const value = this.props.formValues ? this.props.formValues[`option_${index}`] : undefined
-      const values = Array.isArray(value) ? value : splitValues(value, ';', condition.event_option_values)
+      // Split against the option's own values too, as the server does
+      const known = [...condition.event_option_values, ...((options[index] && options[index].event_option_values) || [])]
+      const values = Array.isArray(value) ? value : splitValues(value, ';', known)
       return values.some((item) => condition.event_option_values.includes(item))
     })
   }
