@@ -5,9 +5,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [2.6.0] - 2026-11-29
 
-Requires the matching sealog-server release: events logged from templates send `event_template_id`, which a 2.5.0 server rejects.
+Requires sealog-server 2.6.0: events logged from templates send `event_template_id`, which a 2.5.0 server rejects.
 
 ### Added
 - **Sequence picked by condition** — a sequence option can list "Use sequence … when …" entries (e.g. `ctd_cast` for profiles, `tow-yo` for tow-yos), with an optional "Otherwise" sequence. The options dialog pre-fills the picked sequence's next or current ID and switches when the controlling option changes; when no entry applies, the field explains there's no ID (#167)
@@ -20,6 +20,10 @@ Requires the matching sealog-server release: events logged from templates send `
 - **Vocabulary labels containing `,` or `;`** (e.g. L22 `N200 - Kemp et al. (1929); Marr (1938)`) can be checkbox defaults, are pre-ticked in the options dialog and meet conditions (#174)
 - **Footer Aux Data showed `Disabled`** when the cruise lookup briefly failed; it now keeps its last state (#152)
 - **Template editor re-ran validation on every render** (#152)
+- **Options dialog previewed the wrong sequence or static text** for a dropdown label containing `; X` with a condition on `X`; it now splits values the way the server does (#177)
+- **Saving a template with the server unreachable** threw instead of showing "Unable to reach server"; the edits are kept (#177)
+- **Template editor allowed static text with more than one term of its own**, which the server rejects; it's flagged now (#177)
+- **Switching a static text option's vocabulary** kept the old vocabulary's terms by condition; they're cleared so new ones are picked (#177)
 - Dependencies updated for Dependabot alerts (#159)
 
 ## [2.5.0] - 2026-11-26
