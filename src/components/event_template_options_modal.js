@@ -20,6 +20,7 @@ import { Alert, Button, Form, Modal } from 'react-bootstrap'
 import { authorizationHeader, create_event_aux_data, get_cruises_at, get_sequence_current, get_sequence_next, IMAGE_ROUTE } from '../api'
 import { API_ROOT_URL } from '../client_settings'
 import { DATE_PLACEHOLDERS, dateValues, fillPlaceholders, placeholders } from '../sequences'
+import { splitValues } from '../vocabularies'
 
 registerPlugin(FilePondPluginFileValidateType)
 
@@ -277,7 +278,7 @@ class EventTemplateOptionsModal extends Component {
     return conditions.every((condition) => {
       const index = options.findIndex((item) => item.event_option_name === condition.event_option_name)
       const value = this.props.formValues ? this.props.formValues[`option_${index}`] : undefined
-      const values = Array.isArray(value) ? value : value ? String(value).split(';') : []
+      const values = Array.isArray(value) ? value : splitValues(value, ';', condition.event_option_values)
       return values.some((item) => condition.event_option_values.includes(item))
     })
   }
@@ -434,7 +435,7 @@ class EventTemplateOptionsModal extends Component {
       if (option.event_option_default_value && option.event_option_type !== 'checkboxes') {
         event_options[`option_${index}`] = option.event_option_default_value
       } else if (option.event_option_default_value && option.event_option_type === 'checkboxes') {
-        event_options[`option_${index}`] = option.event_option_default_value.split(',').map((item) => item.trim())
+        event_options[`option_${index}`] = splitValues(option.event_option_default_value, ',', option.event_option_values)
       }
     })
     this.props.initialize({ id: this.state.event_id, ts, event_options })
