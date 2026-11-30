@@ -1,6 +1,6 @@
 {
   "name": "sealog-client-vessel",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "license": "MIT",
   "description": "Sealog Client intended for use with research vessels",
   "bugs": {
