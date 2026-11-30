@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.7.0] - 2026-11-30
+
+Works with sealog-server 2.6.0 or later.
+
+### Added
+- **Duplicate cruise ID warning**: the cruise form warns "A cruise with this ID already exists" when the ID matches another cruise. It's only a warning, so saving still works (#180)
+
+### Fixed
+- The cruise, user and event template forms validate the record they load. Opening a record for editing no longer keeps the empty form's "Required" errors, and going back to a new form no longer counts the empty form as valid. A new user or template form also shows its required fields as missing from the start (#182)
+
 ## [2.6.0] - 2026-11-29
 
 Requires sealog-server 2.6.0: events logged from templates send `event_template_id`, which a 2.5.0 server rejects.

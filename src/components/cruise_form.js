@@ -3,7 +3,7 @@ import { compose } from 'redux'
 import { connect } from 'react-redux'
 import { reduxForm, Field, change } from 'redux-form'
 import { Button, Card, Form, Row } from 'react-bootstrap'
-import { renderAlert, renderDatePicker, renderMessage, renderTextField, renderTextArea, dateFormat } from './form_elements'
+import { renderAlert, renderDatePicker, renderMessage, renderTextField, renderTextArea, dateFormat, revalidateForm } from './form_elements'
 import moment from 'moment'
 import PropTypes from 'prop-types'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -28,6 +28,12 @@ class CruiseForm extends Component {
       const init_start_ts = moment.utc().set('hour', 0).set('minute', 0).set('second', 0).set('millisecond', 0)
 
       this.props.dispatch(change('editCruise', 'start_ts', init_start_ts))
+    }
+  }
+
+  componentDidUpdate(prevProps) {
+    if (prevProps.cruise.id !== this.props.cruise.id) {
+      revalidateForm(this.props, validate, warn)
     }
   }
 
@@ -311,6 +317,7 @@ class CruiseForm extends Component {
 CruiseForm.propTypes = {
   createCruise: PropTypes.func.isRequired,
   cruise: PropTypes.object.isRequired,
+  cruises: PropTypes.array,
   dispatch: PropTypes.func.isRequired,
   errorMessage: PropTypes.string.isRequired,
   handleFormSubmit: PropTypes.func.isRequired,
@@ -373,10 +380,15 @@ const validate = (formProps) => {
   return errors
 }
 
-const warn = (formProps) => {
+const warn = (formProps, props) => {
   const warnings = {}
 
-  if (formProps.cruise_id && CRUISE_ID_REGEX && !formProps.cruise_id.match(CRUISE_ID_REGEX)) {
+  if (
+    formProps.cruise_id &&
+    (props.cruises || []).some((other) => other.cruise_id === formProps.cruise_id && other.id !== props.cruise.id)
+  ) {
+    warnings.cruise_id = `A ${_cruise_} with this ID already exists`
+  } else if (formProps.cruise_id && CRUISE_ID_REGEX && !formProps.cruise_id.match(CRUISE_ID_REGEX)) {
     warnings.cruise_id = 'Non-standard ID'
   }
 
@@ -394,6 +406,7 @@ const mapStateToProps = (state) => {
     message: state.cruise.cruise_message,
     initialValues: initialValues,
     cruise: state.cruise.cruise,
+    cruises: state.cruise.cruises,
     roles: state.user.profile.roles
   }
 }
