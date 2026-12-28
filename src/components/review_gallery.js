@@ -9,7 +9,7 @@ import ReviewDropdown from './review_dropdown'
 import { get_event_aux_data_by_cruise } from '../api'
 import { IMAGES_AUX_DATA_SOURCES } from '../client_settings'
 import { _Cruises_ } from '../vocab'
-import { combineFulltextFilter } from '../utils'
+import { combineFulltextFilter, imagePairs } from '../utils'
 import * as mapDispatchToProps from '../actions'
 
 const ATTACHED_IMAGES_LABEL = 'Attached Images'
@@ -73,16 +73,16 @@ class ReviewGallery extends Component {
 
     let image_data = {}
     aux_data.forEach((data) => {
-      for (let i = 0; i < data.data_array.length; i += 2) {
-        const tabKey = data.data_source === 'eventFileAttachments' ? ATTACHED_IMAGES_LABEL : data.data_array[i].data_value
+      imagePairs(data.data_array).forEach(({ source, filename }) => {
+        const tabKey = data.data_source === 'eventFileAttachments' ? ATTACHED_IMAGES_LABEL : source
         if (!(tabKey in image_data)) {
           image_data[tabKey] = { images: [] }
         }
         image_data[tabKey].images.push({
           event_id: data.event_id,
-          filepath: data.data_array[i + 1].data_value
+          filepath: filename
         })
-      }
+      })
     })
 
     this.setState({ aux_data: image_data, fetching: false })
