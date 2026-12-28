@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - **Cruise managers editing a cruise** no longer send the fields only admins can change, such as the dates. The cruise form resets the stop time to the end of the day, which the server now refuses from cruise managers
 - **Cruise managers' user management** matches what the server allows them: creating users, resetting passwords, and adding or removing the Cruise Manager, Template Manager and Event Logger roles. The other roles and other users' names are shown but locked, and deleting, disabling and editing admins are hidden
+- Dependencies updated for security alerts: `axios` 1.23.0, `postcss-selector-parser` 7.2.1 and `semver`
 
 ### Fixed
 - **Power Loggers** can log events without also being Event Loggers. Admin-only event templates are offered to them by servers that support the role
