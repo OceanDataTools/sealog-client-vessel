@@ -8,6 +8,7 @@ import { connect } from 'react-redux'
 import PropTypes from 'prop-types'
 import moment from 'moment'
 import {
+  isValidDate,
   renderCheckboxGroup,
   renderDateTimePicker,
   renderRadioGroup,
@@ -880,7 +881,7 @@ const validate = (formProps) => {
     errors.ts = 'Required'
   }
 
-  if (formProps.ts !== '' && !moment.utc(formProps.ts).isValid()) {
+  if (formProps.ts !== '' && !isValidDate(formProps.ts)) {
     errors.ts = 'Invalid timestamp'
   }
 
