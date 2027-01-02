@@ -28,6 +28,20 @@ Release together with sealog-server 2.8.0, which fixes serious security problems
 - **Saving, logging in or importing while the server is unreachable** now shows an error (#210)
 - **Images without a filename** no longer blank the page. They are left out (#211)
 
+### If you have your own version of this client
+You can keep it and copy two small changes. Both also work with sealog-server 2.6.0 and 2.7.x, so make them before upgrading the server.
+
+1. **Needed: send the login with live updates** (3643c21). Otherwise new events only show after a reload once the server is 2.8.0. Add the missing `()` in `src/utils.js` and `src/components/execute_modal.js`, and anywhere else you find it:
+
+   ```diff
+   -    await client.connect({ auth: authorizationHeader })
+   +    await client.connect({ auth: authorizationHeader() })
+   ```
+
+2. **Needed if you use the Cruise Manager role: send only the fields cruise managers can edit** (2919a28). Otherwise the server can refuse their changes to a cruise. The change is in `src/components/cruise_form.js`.
+
+To copy them with git, run `git cherry-pick 3643c21 2919a28` with this repository as a remote. If `CHANGELOG.md` conflicts, keep your own. Conventions and the other additions are optional, and `.env` settings keep working.
+
 ## [2.7.0] - 2026-11-30
 
 Works with sealog-server 2.6.0 or later.
