@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Release together with sealog-server 2.8.0, which fixes serious security problems. Earlier clients get no live updates from it. This version also works with sealog-server 2.6.0 or later.
 
+### Added
+- **Conventions page** (System Management → Conventions, admins): set what new cruise IDs follow, and patterns for values in events. They are kept on the server, so they apply to every client. Patterns only warn: anything can still be saved. Needs sealog-server 2.8.0
+- **New cruises can take their IDs from a sequence.** The form fills in the next ID, which can still be edited, and warns when a typed one skips numbers
+- **Text options in event templates can be checked against a pattern** ("Check against"). The logging dialog warns about values that don't match, with the pattern's hint and example
+
+`SEALOG_CRUISE_ID_REGEX` and `SEALOG_CRUISE_ID_PLACEHOLDER` keep working. They apply while nothing is set for cruise IDs on the Conventions page, and will be removed in 3.0.
+
 ### Changed
 - **Cruise managers editing a cruise** no longer send the fields only admins can change, such as the dates. The cruise form resets the stop time to the end of the day, which the server now refuses from cruise managers
 - **Cruise managers' user management** matches what the server allows them: creating users, resetting passwords, and adding or removing the Cruise Manager, Template Manager and Event Logger roles. The other roles and other users' names are shown but locked, and deleting, disabling and editing admins are hidden
